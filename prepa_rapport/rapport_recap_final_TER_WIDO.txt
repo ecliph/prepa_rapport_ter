@@ -1,0 +1,617 @@
+================================================================================
+RAPPORT RECAPITULATIF - VERSION FINALE DU PROJET TER WIDO
+Interface Web pour JeuxDeMots
+================================================================================
+Sujet 33 : WIDO (Web Interface for JeuxDeMots API)
+Récapitulatif humain de ce qui a été fait dans la version finale
+
+Ce document n'est pas un rapport complet de mémoire. Il sert plutôt de récit clair
+pour expliquer l'évolution du projet depuis les étapes 1 et 2 jusqu'à la version
+finale actuellement envoyée à l'encadrant.
+
+L'objectif est de comprendre ce qui a été ajouté, pourquoi cela a été ajouté, et
+ce qu'il faut être capable d'expliquer pendant un point avec le professeur.
+
+
+--------------------------------------------------------------------------------
+RAPPEL : CE QUI EXISTAIT DEJA AVANT LA VERSION FINALE
+--------------------------------------------------------------------------------
+
+Dans la première version du projet, nous avions surtout validé deux choses :
+
+1. La saisie de la requête dans une interface web.
+2. Le parsing, c'est-à-dire la transformation d'une phrase écrite par l'utilisateur
+en une structure logique compréhensible par le programme.
+
+Concrètement, l'utilisateur pouvait écrire une requête comme :
+
+    ($x r_isa animal) ET (($x = chat) OU ($x = chien))
+
+L'ancien travail consistait à ne pas lire cette requête comme une simple phrase,
+mais comme un arbre logique.
+
+Par exemple :
+
+    ET
+    ├── ($x r_isa animal)
+    └── OU
+        ├── ($x = chat)
+        └── ($x = chien)
+
+[Explication vulgarisée]
+On peut imaginer que l'utilisateur donne une consigne compliquée à un assistant.
+Avant, le programme devait apprendre à découper cette consigne correctement, sans
+se tromper avec les parenthèses, les ET, les OU et les variables.
+
+A ce stade, le projet avait donc une bonne base : il savait recevoir une question
+et la comprendre. Mais il ne savait pas encore aller chercher correctement les
+réponses dans JeuxDeMots, ni optimiser la recherche.
+
+La version finale commence précisément à partir de cette limite.
+
+
+--------------------------------------------------------------------------------
+ETAPE 3 : PASSER D'UN PARSEUR A UN VRAI MOTEUR DE RECHERCHE
+--------------------------------------------------------------------------------
+
+[Le problème]
+Après les étapes 1 et 2, le projet savait comprendre la forme d'une requête, mais
+il fallait maintenant lui donner un vrai comportement :
+
+- interroger l'API JeuxDeMots ;
+- récupérer les mots et les relations ;
+- filtrer les résultats ;
+- combiner plusieurs conditions ;
+- afficher une réponse exploitable.
+
+En résumé, il fallait passer d'un système qui dit :
+
+    "J'ai compris la question"
+
+à un système qui dit :
+
+    "J'ai compris la question, je suis allé chercher les réponses, et voici les
+    résultats."
+
+[Ce qui a été fait]
+La version finale transforme donc le projet en moteur de recherche sémantique.
+Le serveur ne se contente plus de retourner l'arbre de parsing. Il lance un vrai
+traitement en plusieurs étapes :
+
+    Requête utilisateur
+        ↓
+    parseur.js
+        ↓
+    heuristiques.js
+        ↓
+    moteurExecution.js
+        ↓
+    jdmApi.js
+        ↓
+    JeuxDeMots
+        ↓
+    cacheManager.js
+        ↓
+    réponse affichée dans l'interface
+
+Chaque fichier a maintenant un rôle plus précis. C'est une évolution importante,
+car l'ancien fonctionnement était plus monolithique : beaucoup de choses étaient
+mélangées dans un seul fichier principal.
+
+
+--------------------------------------------------------------------------------
+ETAPE 4 : REORGANISATION DU CODE EN MODULES
+--------------------------------------------------------------------------------
+
+[Explication vulgarisée]
+Avant, le projet ressemblait un peu à une cuisine où la même personne faisait
+tout : elle prend la commande, cuisine, sert le plat, encaisse et nettoie.
+
+Dans la version finale, les rôles sont mieux séparés :
+
+- une personne prend la commande ;
+- une autre comprend la recette ;
+- une autre choisit l'ordre de préparation ;
+- une autre va chercher les ingrédients ;
+- une autre garde les ingrédients déjà utilisés pour éviter de les reprendre.
+
+Cette séparation rend le projet plus clair, plus facile à corriger et plus facile
+à expliquer.
+
+[Explications techniques]
+Les fichiers principaux de la version finale sont :
+
+- node.js : point d'entrée du serveur. Il reçoit la requête, lance le parsing,
+  appelle les heuristiques, exécute le moteur et renvoie la réponse.
+
+- parseur.js : il transforme le texte écrit par l'utilisateur en arbre logique.
+  Il reconnaît les clauses, les variables, les relations, les filtres, ET et OU.
+
+- heuristiques.js : il choisit l'ordre dans lequel les clauses doivent être
+  exécutées. L'idée est de commencer par ce qui réduit le plus vite le nombre de
+  résultats.
+
+- moteurExecution.js : c'est le coeur du traitement. Il applique les clauses,
+  combine les résultats, gère les ET, les OU, les filtres, les relations simples
+  et les débuts de jointures à deux variables.
+
+- jdmApi.js : il s'occupe de la communication avec l'API JeuxDeMots. C'est lui
+  qui prépare les appels, récupère les résultats et gère certaines erreurs.
+
+- cacheManager.js : il mémorise les réponses déjà obtenues pour éviter de refaire
+  les mêmes appels à l'API.
+
+- verify_logic.js : il permet de tester automatiquement plusieurs requêtes pour
+  vérifier si le moteur fonctionne.
+
+- test_queries.md : il contient des requêtes à tester manuellement dans
+  l'interface.
+
+[Pourquoi c'est important ?]
+Cette organisation permet de dire que le projet n'est plus seulement une page web
+avec un parseur. Il devient une petite architecture complète avec :
+
+    interface + serveur + parseur + API + cache + moteur logique + tests.
+
+
+--------------------------------------------------------------------------------
+ETAPE 5 : CORRECTION DE LA COMMUNICATION AVEC JEUXDEMOTS
+--------------------------------------------------------------------------------
+
+[Le problème]
+JeuxDeMots est une base de connaissances sous forme de relations. Une relation a
+un sens.
+
+Par exemple :
+
+    chat r_isa animal
+
+Cela veut dire que "chat" est un animal.
+
+Mais selon la requête, on ne cherche pas la même partie de la relation.
+
+Exemple 1 :
+
+    ($x r_isa animal)
+
+Ici, on cherche tous les mots qui sont des animaux : chat, chien, lion, etc.
+La variable est à gauche.
+
+Exemple 2 :
+
+    (chat r_isa $x)
+
+Ici, on cherche ce que peut être "chat" : animal, mammifère, félin, etc.
+La variable est à droite.
+
+[Explication vulgarisée]
+C'est comme demander dans un arbre généalogique :
+
+- "Qui sont les enfants de cette personne ?"
+- ou bien : "Qui sont les parents de cette personne ?"
+
+Ce sont deux questions proches, mais le sens de recherche n'est pas le même.
+
+[Ce qui a été fait]
+Dans la version finale, la logique de direction a été corrigée avec les notions
+from et to de l'API JeuxDeMots.
+
+Le système distingue maintenant :
+
+- les requêtes où la variable est à gauche ;
+- les requêtes où la variable est à droite ;
+- les cas où il faut chercher les termes sources ;
+- les cas où il faut chercher les termes cibles.
+
+Cette étape est essentielle, car sans elle le programme peut interroger la bonne
+relation, mais dans le mauvais sens, et donc obtenir de mauvais résultats.
+
+
+--------------------------------------------------------------------------------
+ETAPE 6 : AJOUT D'UNE COUCHE API PLUS ROBUSTE
+--------------------------------------------------------------------------------
+
+[Le problème]
+L'API JeuxDeMots ne répond pas toujours de manière parfaite. Elle peut être lente,
+renvoyer une erreur, ne pas trouver un mot, ou retourner trop de données.
+
+Dans un projet comme WIDO, on ne peut pas appeler l'API de manière désorganisée.
+Il faut centraliser les appels pour mieux contrôler les erreurs.
+
+[Ce qui a été fait]
+Un fichier jdmApi.js a été ajouté pour isoler toute la partie communication avec
+JeuxDeMots.
+
+Ce fichier sert principalement à :
+
+- envoyer les requêtes à l'API ;
+- gérer les timeouts ;
+- réessayer certains appels en cas d'erreur serveur ;
+- transformer les réponses de l'API en résultats plus faciles à utiliser ;
+- filtrer les relations avec un poids minimum ;
+- limiter le nombre de candidats retournés ;
+- enregistrer les erreurs pour les afficher ensuite comme avertissements.
+
+[Explication vulgarisée]
+On peut voir jdmApi.js comme un standard téléphonique. Le reste du programme ne
+parle pas directement à JeuxDeMots. Il passe par ce standard, qui sait comment
+appeler, quand rappeler, et quoi faire si la ligne répond mal.
+
+
+--------------------------------------------------------------------------------
+ETAPE 7 : AJOUT DU CACHE POUR EVITER DE REPETER LES MEMES APPELS
+--------------------------------------------------------------------------------
+
+[Le problème]
+Certaines requêtes reviennent souvent.
+
+Par exemple :
+
+    ($x r_isa animal)
+
+Si plusieurs tests utilisent cette base, il n'est pas efficace de redemander à
+JeuxDeMots la même information à chaque fois.
+
+[Ce qui a été fait]
+Un système de cache a été ajouté avec cacheManager.js.
+
+Son rôle est simple :
+
+1. Le moteur demande une information à JeuxDeMots.
+2. La réponse est enregistrée localement dans le dossier cache.
+3. Si la même information est redemandée plus tard, le moteur peut réutiliser la
+   réponse déjà enregistrée.
+
+[Explication vulgarisée]
+C'est comme prendre une photo d'une page de dictionnaire. La première fois, on va
+chercher la page. Les fois suivantes, on regarde directement la photo au lieu de
+rouvrir tout le dictionnaire.
+
+[Ce que cela améliore]
+Le cache apporte plusieurs avantages :
+
+- le moteur va plus vite ;
+- il fait moins d'appels réseau ;
+- il fatigue moins l'API JeuxDeMots ;
+- il rend certains tests plus stables ;
+- il permet d'avoir des statistiques comme le nombre de réponses trouvées dans
+  le cache ou non.
+
+
+--------------------------------------------------------------------------------
+ETAPE 8 : AJOUT DES HEURISTIQUES D'EXECUTION
+--------------------------------------------------------------------------------
+
+[Le problème]
+Le sujet demandait de ne pas exécuter les clauses n'importe comment. Il fallait
+mettre en place des heuristiques, c'est-à-dire une stratégie pour traiter d'abord
+les clauses les plus utiles.
+
+Exemple de requête :
+
+    ($x r_isa animal) ET ($x = ba%) ET ($x r_has_part queue)
+
+Si on fait les choses dans le mauvais ordre, on peut récupérer énormément de
+résultats inutiles.
+
+[Explication vulgarisée]
+Imagine qu'on cherche une personne dans une ville.
+
+Mauvaise méthode :
+
+    chercher tous les habitants de la ville,
+    puis vérifier leur nom,
+    puis vérifier leur âge,
+    puis vérifier leur adresse.
+
+Meilleure méthode :
+
+    commencer par l'information la plus précise,
+    réduire la liste,
+    puis vérifier les autres conditions.
+
+[Ce qui a été fait]
+Le fichier heuristiques.js classe les clauses selon leur complexité.
+
+Le moteur privilégie notamment :
+
+- les clauses avec une constante, comme :
+
+      ($x r_isa animal)
+
+- les filtres locaux, comme :
+
+      ($x = ba%)
+
+- les vérifications sur des variables déjà connues ;
+
+- les jointures à deux variables seulement quand une base de résultats existe.
+
+L'idée est de ne pas commencer par une requête trop large ou impossible à traiter.
+
+[Résultat]
+Le moteur est maintenant plus intelligent dans son ordre de travail. Il ne se
+contente pas de lire la requête de gauche à droite : il essaie de choisir un
+ordre plus efficace.
+
+
+--------------------------------------------------------------------------------
+ETAPE 9 : EXECUTION DES OPERATEURS ET, OU ET DES FILTRES
+--------------------------------------------------------------------------------
+
+[Ce qui a été ajouté]
+La version finale permet d'exécuter plusieurs formes de requêtes.
+
+1. Requête simple :
+
+    ($x r_isa animal)
+
+Le moteur cherche les termes qui sont des animaux.
+
+2. Requête avec filtre :
+
+    ($x r_isa animal) ET ($x = ba%)
+
+Le moteur cherche d'abord des animaux, puis garde seulement ceux dont le nom
+commence par "ba".
+
+3. Requête avec OU :
+
+    (($x r_isa mammifere) OU ($x r_isa oiseau)) ET ($x = ch%)
+
+Le moteur récupère les mammifères et les oiseaux, les regroupe, puis filtre les
+noms qui commencent par "ch".
+
+4. Requête inverse :
+
+    (chat r_isa $x)
+
+Le moteur cherche les catégories de "chat".
+
+[Explication vulgarisée]
+Le moteur ne fait plus juste une recherche simple. Il sait maintenant combiner
+plusieurs petites questions pour répondre à une question plus grande.
+
+C'est comme si on disait :
+
+    Je veux un mot qui est à la fois un animal,
+    qui possède telle propriété,
+    et dont le nom commence par telle lettre.
+
+
+--------------------------------------------------------------------------------
+ETAPE 10 : GESTION DES JOINTURES A DEUX VARIABLES
+--------------------------------------------------------------------------------
+
+[Le point le plus complexe]
+La partie la plus difficile du sujet est la requête à deux variables, par exemple :
+
+    ($x r_isa animal) ET ($y r_isa animal) ET ($x r_can_eat $y)
+
+Cette requête veut dire :
+
+    Trouver des couples d'animaux où le premier peut manger le second.
+
+Exemples attendus dans l'esprit du sujet :
+
+    (lion, gazelle)
+    (chat, souris)
+    (caméléon, mouche)
+
+[Pourquoi c'est difficile ?]
+Le problème vient du nombre de combinaisons possibles.
+
+Si le moteur trouve 500 animaux possibles pour $x et 500 animaux possibles pour
+$y, cela peut produire :
+
+    500 x 500 = 250 000 couples possibles
+
+Et pour chaque couple, il faut vérifier s'il existe une relation r_can_eat dans
+JeuxDeMots.
+
+[Explication vulgarisée]
+C'est comme si on avait 500 prédateurs possibles et 500 proies possibles. Pour
+être sûr, il faudrait tester presque toutes les combinaisons :
+
+    lion / souris ?
+    lion / gazelle ?
+    lion / mouche ?
+    chat / souris ?
+    chat / gazelle ?
+    etc.
+
+Le nombre de tests devient très vite énorme.
+
+[Ce qui a été fait]
+La version finale ajoute une gestion expérimentale des jointures à deux variables.
+Elle essaie de :
+
+- partir d'une variable déjà connue ;
+- explorer les relations depuis cette variable ;
+- vérifier si l'autre variable peut être remplie ;
+- limiter le nombre de candidats testés ;
+- arrêter l'exploration quand elle devient trop coûteuse ;
+- ajouter un avertissement si le résultat est partiel.
+
+[Ce qu'il faut dire clairement]
+Cette partie est commencée et techniquement prise en compte, mais elle reste la
+limite principale du projet. La requête à deux variables peut provoquer un timeout
+car elle demande trop d'appels ou trop de vérifications à l'API publique.
+
+Ce n'est donc pas seulement un problème de code. C'est aussi une limite liée au
+volume de données et à l'API utilisée.
+
+
+--------------------------------------------------------------------------------
+ETAPE 11 : AJOUT DES SCORES ET DES PREUVES
+--------------------------------------------------------------------------------
+
+[Ce qui a été fait]
+Les résultats ne sont pas seulement retournés comme une liste de mots. Le moteur
+essaie aussi de conserver :
+
+- un score ;
+- des preuves ;
+- les clauses qui ont permis d'obtenir le résultat.
+
+Le score permet de classer les résultats les plus pertinents en premier. Les
+preuves permettent de garder une trace des relations qui justifient le résultat.
+
+[Explication vulgarisée]
+C'est comme si le moteur ne disait pas seulement :
+
+    J'ai trouvé "chat".
+
+Il peut aussi dire :
+
+    Je l'ai trouvé parce que telle relation existe, avec tel poids.
+
+Cela rend les résultats plus explicables.
+
+
+--------------------------------------------------------------------------------
+ETAPE 12 : GESTION DES ERREURS ET DES RESULTATS PARTIELS
+--------------------------------------------------------------------------------
+
+[Le problème]
+Quand l'API échoue ou quand une requête est trop lourde, il ne faut pas que le
+site tombe complètement.
+
+[Ce qui a été fait]
+La version finale renvoie maintenant des réponses plus contrôlées.
+
+Elle peut retourner :
+
+- Succès : quand tout s'est bien passé ;
+- Succès partiel : quand une partie a fonctionné mais que l'API ou la requête a
+  rencontré une limite ;
+- Erreur : quand la syntaxe ou la relation est incorrecte.
+
+Elle ajoute aussi des warnings pour expliquer ce qui s'est passé.
+
+[Explication vulgarisée]
+Au lieu de tomber en panne sans rien dire, le moteur prévient l'utilisateur :
+
+    J'ai réussi une partie du travail, mais attention, certains résultats peuvent
+    être incomplets.
+
+C'est important pour un projet de recherche, car les limites doivent être visibles
+et expliquées.
+
+
+--------------------------------------------------------------------------------
+ETAPE 13 : AJOUT DES TESTS
+--------------------------------------------------------------------------------
+
+[Ce qui a été fait]
+Un fichier verify_logic.js a été ajouté pour tester automatiquement plusieurs
+requêtes.
+
+Les tests servent à vérifier :
+
+- les requêtes simples ;
+- les filtres ;
+- les OU imbriqués ;
+- les ET ;
+- les relations inverses ;
+- les requêtes à deux variables ;
+- les erreurs de syntaxe ;
+- les relations inconnues.
+
+[Exemples de requêtes testées]
+
+    ($x r_isa animal)
+    ($x r_isa animal) ET ($x = ba%)
+    ($x r_isa artiste) ET (($x = ba%) OU ($x = Ba%))
+    (chat r_isa $x)
+    (chat r_has_part $x)
+    ($x r_isa animal) ET ($y r_isa animal) ET ($x r_can_eat $y)
+    ($x r_isa)
+    ($x r_type_inconnu animal)
+
+[Résultat global]
+Les tests indiquent que les requêtes simples et intermédiaires fonctionnent. La
+principale limite reste la requête à deux variables, qui peut atteindre le délai
+maximum à cause de la quantité de couples à vérifier.
+
+Dans les traces finales, le projet obtient un score de 7 tests réussis sur 8 dans
+la première suite de vérification. Une suite plus large a ensuite été préparée
+pour tester davantage de cas.
+
+
+--------------------------------------------------------------------------------
+ETAPE 14 : AMELIORATION DE L'INTERFACE ET DE LA DOCUMENTATION
+--------------------------------------------------------------------------------
+
+[Ce qui a été fait]
+La version finale contient aussi des fichiers d'aide et de documentation :
+
+- README.md : explique comment lancer le projet et comment écrire les requêtes ;
+- test_queries.md : donne des requêtes à copier-coller dans l'interface ;
+- API_ENDPOINTS_STRATEGY.md : explique les choix faits pour utiliser les endpoints
+  de l'API JeuxDeMots ;
+- fichiers de sources sur JeuxDeMots : ils ont servi à mieux comprendre le sujet,
+  le fonctionnement de JDM et ses relations.
+
+[Explication vulgarisée]
+Le projet ne se limite donc pas au code. Il contient aussi de quoi expliquer à un
+nouveau lecteur comment l'utiliser et comment tester les principales fonctions.
+
+
+--------------------------------------------------------------------------------
+BILAN DE LA VERSION FINALE
+--------------------------------------------------------------------------------
+
+La version a	ctuelle du projet permet maintenant de faire beaucoup plus de choses
+que la première version.
+
+[Ce qui fonctionne bien]
+
+- L'interface permet de saisir une requête.
+- Le parseur transforme la requête en arbre logique.
+- Le serveur lance un vrai traitement.
+- L'API JeuxDeMots est interrogée.
+- Les relations simples fonctionnent.
+- Les requêtes inverses fonctionnent.
+- Les filtres de type $x = ba% fonctionnent.
+- Les opérateurs ET et OU sont pris en compte.
+- Les résultats sont triés avec un score.
+- Le cache évite certains appels répétitifs.
+- Les tests permettent de vérifier plusieurs comportements.
+- Les erreurs sont mieux contrôlées.
+
+[Ce qui reste limité]
+
+- Les jointures à deux variables restent coûteuses.
+- Certaines relations JeuxDeMots peuvent être instables selon l'API.
+- Les résultats peuvent être partiels quand la requête est trop lourde.
+- Il faut encore valider avec l'encadrant quelle limite est acceptable pour une
+  démonstration finale.
+
+
+--------------------------------------------------------------------------------
+CONCLUSION 
+--------------------------------------------------------------------------------
+
+La version finale représente une vraie évolution du projet WIDO.
+
+Nous sommes passés d'un prototype qui savait surtout comprendre une requête à un
+moteur capable de l'exécuter partiellement ou complètement sur JeuxDeMots.
+
+Le projet possède maintenant :
+
+- une interface web ;
+- un parseur ;
+- une couche API ;
+- un cache ;
+- un moteur d'exécution ;
+- des heuristiques ;
+- des tests ;
+- une meilleure gestion des erreurs.
+
+La principale difficulté restante concerne les requêtes à deux variables, car
+elles demandent beaucoup de calculs et beaucoup d'appels API. Cette limite doit
+être présentée honnêtement, non comme un échec complet, mais comme le point
+technique le plus complexe du sujet.
+
+
